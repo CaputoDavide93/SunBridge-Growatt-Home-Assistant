@@ -31,7 +31,7 @@ body:
     id: versions
     attributes:
       label: SunBridge and Home Assistant versions
-      placeholder: SunBridge 0.2.0, Home Assistant 2026.10.4
+      placeholder: SunBridge 0.2.1, Home Assistant 2026.10.4
     validations:
       required: true
   - type: dropdown

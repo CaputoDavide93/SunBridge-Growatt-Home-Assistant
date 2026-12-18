@@ -33,8 +33,12 @@ to the [issue forms](https://github.com/CaputoDavide93/SunBridge-Growatt-Home-As
   authentication.
 - A connection belongs to the first datalogger serial it identifies. A
   record with a different serial on the same connection closes it
-  unanswered, and a connection that does not identify itself within 120
-  seconds is closed; diagnostics count both.
+  unanswered, and a connection that does not identify itself within 45
+  seconds is closed; diagnostics count both. One address can hold at most two
+  connections that have not identified yet, a datalogger that identifies closes
+  its own older connections, and a reply the peer never reads is abandoned
+  after the handshake timeout, so idle or stuck sockets cannot fill the four
+  connection slots.
 - The records' "scrambling" is a fixed XOR, not encryption. Treat the link as
   plain text on the LAN.
 - Nothing is sent anywhere except the replies to the datalogger: the

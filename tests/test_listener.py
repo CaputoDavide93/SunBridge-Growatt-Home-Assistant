@@ -472,6 +472,8 @@ async def test_connections_over_the_cap_are_refused(
 
     assert MAX_CONNECTIONS <= 4
     entry = await setup_entry()
+    # All from one address: lift the per-address cap to test the total alone.
+    entry.runtime_data.server._max_unidentified_per_ip = MAX_CONNECTIONS
     loggers = [await _client(hass, entry) for _ in range(MAX_CONNECTIONS)]
     for logger in loggers:
         (pong,) = await _send(hass, logger, PING)

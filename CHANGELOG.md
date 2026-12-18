@@ -5,8 +5,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-18
+
+### Security
+
+- A peer that never reads can no longer hold a connection slot: the reply is
+  abandoned after the handshake timeout (30 seconds) and the connection closed.
+- A new connection now has 45 seconds, down from 120, to identify its
+  datalogger, and one address may hold at most two connections that have not
+  identified yet. An identified connection does not count, so the datalogger's
+  own reconnection is never blocked.
+
 ### Fixed
 
+- When a datalogger identifies, its older connections are closed. After a
+  network blip a half-open socket on this side could hold one of the four slots
+  until its idle timeout, and several could lock the live datalogger out.
+
+- The development pin's comments, `make venv` and the README named Home
+  Assistant 2026.10.2; the pinned `pytest-homeassistant-custom-component`
+  0.13.375 is 2026.10.4.
+- The `async_get_stored_state` branch (Home Assistant 2026.11) now has a test.
 - Setup failed on Home Assistant 2026.11 with `RestoreStateData has no attribute
   last_states`: the restored lifetime totals are now read through
   `async_get_stored_state`, with the old dict as a fallback.

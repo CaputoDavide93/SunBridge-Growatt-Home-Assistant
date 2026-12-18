@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
@@ -253,6 +254,49 @@ async def test_a_restored_lifetime_yields_to_a_sustained_lower_one(
         await _feed(hass, hub, total=2312.1)
         assert _state(hass, TOTAL) == shown
         await _tick(hass, freezer, timedelta(minutes=5))
+
+
+class _StoredStateOnly:
+    """The restore store of Home Assistant 2026.11: entries are read through
+    `async_get_stored_state`, and the `last_states` dict is gone."""
+
+    def __init__(self, real) -> None:
+        self._real = real
+        self.asked: list[str] = []
+
+    def async_get_stored_state(self, entity_id: str):
+        self.asked.append(entity_id)
+        return self._real.last_states.get(entity_id)
+
+
+async def test_a_restored_total_is_read_through_async_get_stored_state(
+    hass: HomeAssistant, setup_entry, freezer
+) -> None:
+    """The branch for Home Assistant 2026.11, where `last_states` no longer
+    exists, seeds the hub's total the same way: one lower record is held."""
+    from homeassistant.helpers import restore_state
+
+    real_async_get = restore_state.async_get
+    stores: list[_StoredStateOnly] = []
+
+    def new_style(hass_arg):
+        stores.append(_StoredStateOnly(real_async_get(hass_arg)))
+        return stores[-1]
+
+    # Only the hub's own reference: the sensors and the test helpers keep the
+    # real module, so the restore cache is filled the usual way.
+    with patch(
+        "custom_components.sunbridge.hub.restore_state",
+        SimpleNamespace(async_get=new_style),
+    ):
+        entry = await _restored_setup(
+            hass, setup_entry, [(State(TOTAL, "2400.0"), _kwh(2400.0))]
+        )
+    assert any(TOTAL in store.asked for store in stores)
+    hub = entry.runtime_data
+    _connect(hub)
+    await _feed(hass, hub, total=2312.1)
+    assert _state(hass, TOTAL) == "2400.0"
 
 
 async def test_a_restored_last_reading_bounds_the_first_jump(

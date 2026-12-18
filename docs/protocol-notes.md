@@ -77,10 +77,10 @@ published in tenths). See [data-layout.md](data-layout.md).
   without a zone and unshifted. Which clock (the datalogger's or the
   inverter's) drives the inverter's daily energy counter is also unverified.
 - **Announce timing.** After a reconnect the datalogger announced 1.5 to 17
-  seconds after the ping before it. SunBridge gives a new connection 120
+  seconds after the ping before it. SunBridge gives a new connection 45
   seconds to identify itself (an announce, or a record that decodes), and
   pings do not extend that. A datalogger that connected without announcing
-  and with nothing buffered would be closed after 120 seconds and reconnect;
+  and with nothing buffered would be closed after 45 seconds and reconnect;
   none did in the captures.
 - **Register table.** Data and announce records hold two register blocks, each
   with its own first and last register number (see

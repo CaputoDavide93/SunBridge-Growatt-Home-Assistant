@@ -1,6 +1,6 @@
 # The development pin: `make venv` and CI's main job run against this Home
 # Assistant release. This plugin pins exactly one HA version per release, and
-# 0.13.373 is homeassistant==2026.10.2. It brings pytest, pytest-asyncio,
+# 0.13.375 is homeassistant==2026.10.4. It brings pytest, pytest-asyncio,
 # pytest-cov and syrupy at the versions that HA expects. CI also runs the
 # suite on the oldest and the newest supported release:
 # .github/ha-minimum/requirements.txt and .github/ha-latest/requirements.txt.

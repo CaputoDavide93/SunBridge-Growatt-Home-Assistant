@@ -58,14 +58,18 @@ CRC-checked frame within 30 seconds, and after that a connection is closed
 when ten minutes pass without one. Bytes that never complete a valid frame do
 not count, so a connection cannot be held open by trickling bytes. The
 datalogger pings about every two minutes, so only a dead link gets there.
-A new connection must also identify itself within 120 seconds, with an
+A new connection must also identify itself within 45 seconds, with an
 announce or a record that decodes; pings do not extend that. A connection
 belongs to the first datalogger serial it identifies: a record with a
 different serial on the same connection closes it unanswered. Both are
 counted in diagnostics (`connections_closed_unidentified`,
 `connections_closed_for_serial_mismatch`). At
-most four connections are open at once; a fifth is closed on arrival and
-counted in diagnostics.
+most four connections are open at once, and one address may hold at most two
+that have not identified yet; one more is closed on arrival and counted in
+diagnostics. When a datalogger identifies, any older connection already bound
+to the same serial is closed, so a half-open socket left by a network blip
+cannot hold a slot against the live one. A reply the peer does not read is
+abandoned after 30 seconds and the connection closed.
 
 Several dataloggers can connect at once, each on its own connection. A
 datalogger becomes a device, and each inverter it reports a device under it,

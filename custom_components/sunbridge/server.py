@@ -15,7 +15,12 @@ Per connection, for every whole frame:
 - only a record whose payload decodes identifies the connection's datalogger
   and its inverter, and so may create a device;
 - a connection that has not identified its datalogger within
-  IDENTIFY_TIMEOUT_SECONDS of connecting is closed, pings or not;
+  IDENTIFY_TIMEOUT_SECONDS of connecting is closed, pings or not, and one
+  address may hold only a few such connections at once;
+- when a datalogger identifies, any older connection bound to the same serial
+  is closed: after a network blip the old socket can stay half-open, and must
+  not hold a slot against the live one;
+- a write the peer does not read is abandoned after the handshake timeout;
 - once identified, a connection belongs to that datalogger for good: any
   later frame carrying another datalogger serial closes it, unanswered;
 - 0x18 / 0x19: the datalogger's answers to commands; nothing is sent back.
@@ -61,7 +66,12 @@ MAX_SEEN_SERIALS = 64
 # extend it, so pings alone cannot hold a connection slot. In the captures
 # every announce came at most 18 s after the ping before it, and buffered
 # records follow every 30 s after a reconnect.
-IDENTIFY_TIMEOUT_SECONDS = 120
+IDENTIFY_TIMEOUT_SECONDS = 45
+# Connections from one address that have not identified a datalogger yet. The
+# real datalogger holds one connection, and an identified connection does not
+# count, so a reconnecting datalogger is never locked out by its own old
+# socket; a host that opens idle sockets can take only this many of the slots.
+MAX_UNIDENTIFIED_PER_IP = 2
 
 
 class Listener(Protocol):
@@ -83,6 +93,7 @@ class ConnectionInfo:
     connected_at: datetime
     datalogger_serial: str | None = None
     frames: int = 0
+    peer: str | None = None
 
 
 @dataclass
@@ -146,6 +157,7 @@ class SunBridge:
         handshake_timeout: float = 30,
         identify_timeout: float = IDENTIFY_TIMEOUT_SECONDS,
         max_connections: int = 4,
+        max_unidentified_per_ip: int = MAX_UNIDENTIFIED_PER_IP,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._listener = listener
@@ -156,13 +168,14 @@ class SunBridge:
         self._handshake_timeout = handshake_timeout
         self._identify_timeout = identify_timeout
         self._max_connections = max_connections
+        self._max_unidentified_per_ip = max_unidentified_per_ip
         self._now = now
         self._server: asyncio.Server | None = None
         self._closing = False
         # Serials met in frames, only to blank them out of diagnostics.
         self._seen_serials: set[str] = set()
         self._tasks: set[asyncio.Task[None]] = set()
-        self._writers: set[asyncio.StreamWriter] = set()
+        self._writers: dict[int, asyncio.StreamWriter] = {}
         self.connections: dict[int, ConnectionInfo] = {}
         self.stats = ServerStats()
 
@@ -184,7 +197,7 @@ class SunBridge:
         if self._server is not None:
             self._server.close()
             self._server.close_clients()
-        for writer in list(self._writers):
+        for writer in list(self._writers.values()):
             writer.close()
         for task in list(self._tasks):
             task.cancel()
@@ -207,7 +220,32 @@ class SunBridge:
             )
             writer.close()
             return
-        task = asyncio.get_running_loop().create_task(self._serve(reader, writer))
+        peername = writer.get_extra_info("peername")
+        peer = peername[0] if peername else None
+        if peer is not None and (
+            sum(
+                1
+                for known in self.connections.values()
+                if known.peer == peer and known.datalogger_serial is None
+            )
+            >= self._max_unidentified_per_ip
+        ):
+            self.stats.refused_connections += 1
+            _LOGGER.warning(
+                "Refusing a connection: %s from one address have not identified",
+                self._max_unidentified_per_ip,
+            )
+            writer.close()
+            return
+        # Registered here, not when the handler starts, so a burst accepted in
+        # one pass of the loop is counted as it arrives.
+        info = ConnectionInfo(connected_at=self._now(), peer=peer)
+        key = id(writer)
+        self.connections[key] = info
+        self._writers[key] = writer
+        task = asyncio.get_running_loop().create_task(
+            self._serve(reader, writer, info)
+        )
         self._tasks.add(task)
         task.add_done_callback(self._handler_done)
 
@@ -227,13 +265,13 @@ class SunBridge:
             )
 
     async def _serve(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        info: ConnectionInfo,
     ) -> None:
         self.stats.connections_total += 1
-        info = ConnectionInfo(connected_at=self._now())
         key = id(writer)
-        self.connections[key] = info
-        self._writers.add(writer)
         buffer = FrameBuffer()
         loop = asyncio.get_running_loop()
         # Only whole, CRC-checked frames move the deadline, never bare bytes,
@@ -285,7 +323,7 @@ class SunBridge:
         except (ConnectionError, OSError) as err:
             _LOGGER.debug("Connection dropped: %s", err)
         finally:
-            self._writers.discard(writer)
+            self._writers.pop(key, None)
             self.connections.pop(key, None)
             writer.close()
             with contextlib.suppress(Exception):
@@ -353,6 +391,7 @@ class SunBridge:
             if not self._listener.datalogger_connected(datalogger, True):
                 return False
             info.datalogger_serial = datalogger
+            self._close_older_connections(datalogger, writer)
         if not self._listener.inverter_seen(datalogger, inverter):
             return True
 
@@ -363,7 +402,35 @@ class SunBridge:
             self._listener.reading(reading, live=frame.record_type == TYPE_DATA)
         return True
 
-    @staticmethod
-    async def _send(writer: asyncio.StreamWriter, data: bytes) -> None:
+    def _close_older_connections(
+        self, serial: str, keep: asyncio.StreamWriter
+    ) -> None:
+        """Close every other connection already bound to this datalogger.
+
+        A datalogger has one connection. After a network blip the old socket
+        can stay half-open on this side until its idle timeout, and would hold
+        a slot (or, at the cap, lock the live datalogger out). Each closed
+        handler reports its own disconnect, so the owner's count stays even.
+        """
+        for key, known in self.connections.items():
+            writer = self._writers.get(key)
+            if (
+                writer is not None
+                and writer is not keep
+                and known.datalogger_serial == serial
+            ):
+                _LOGGER.debug("Closing an older connection of the same datalogger")
+                writer.close()
+
+    async def _send(self, writer: asyncio.StreamWriter, data: bytes) -> None:
+        """Write and flush, giving up on a peer that does not read.
+
+        Without a bound, a peer that never reads fills the buffer and parks
+        the handler in `drain()` forever, holding its slot. The timeout is an
+        OSError, which ends the connection like any other drop.
+        """
         writer.write(data)
-        await writer.drain()
+        try:
+            await asyncio.wait_for(writer.drain(), self._handshake_timeout)
+        except TimeoutError as err:
+            raise ConnectionError("the peer did not read in time") from err

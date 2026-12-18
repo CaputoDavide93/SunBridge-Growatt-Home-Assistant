@@ -177,7 +177,12 @@ async def _ping_until_closed(logger: FakeDatalogger, every: float) -> None:
 async def test_pings_alone_cannot_hold_the_connection_slots(start) -> None:
     """Four clients that only ping, however validly, are closed once the
     identification deadline passes, and a real datalogger gets in."""
-    bridge = await start(max_connections=4, idle_timeout=600, identify_timeout=0.5)
+    bridge = await start(
+        max_connections=4,
+        max_unidentified_per_ip=4,
+        idle_timeout=600,
+        identify_timeout=0.5,
+    )
     squatters = [await FakeDatalogger.connect(bridge.port) for _ in range(4)]
     pingers = [
         asyncio.ensure_future(_ping_until_closed(s, 0.05)) for s in squatters
@@ -213,6 +218,75 @@ async def test_an_identified_connection_outlives_the_identification_deadline(
     assert pong.raw == PING
     assert bridge.stats.unidentified_timeouts == 0
     await logger.close()
+
+
+async def test_one_address_cannot_fill_the_slots_with_idle_sockets(start) -> None:
+    bridge = await start(max_connections=4, max_unidentified_per_ip=2)
+    idle = [await FakeDatalogger.connect(bridge.port) for _ in range(2)]
+    third = await FakeDatalogger.connect(bridge.port)
+    assert await third.closed_by_server()
+    assert bridge.stats.refused_connections == 1
+    assert len(bridge.connections) == 2
+    for client in (*idle, third):
+        await client.close()
+
+
+async def test_an_identified_connection_does_not_count_against_its_address(
+    start,
+) -> None:
+    """The datalogger's own old socket must not stop it reconnecting: only
+    connections that have not identified count towards the per-address cap."""
+    bridge = await start(max_connections=4, max_unidentified_per_ip=1)
+    first = await FakeDatalogger.connect(bridge.port)
+    await first.send(ANNOUNCE)
+    await first.replies(2)
+    second = await FakeDatalogger.connect(bridge.port)
+    await second.send(PING)
+    (pong,) = await second.replies(1)
+    assert pong.raw == PING
+    assert bridge.stats.refused_connections == 0
+    await first.close()
+    await second.close()
+
+
+async def test_a_new_identified_connection_closes_the_older_one(start) -> None:
+    """After a network blip the old socket can stay half-open: the datalogger
+    that comes back must replace it, not queue behind it."""
+    owner = FakeOwner()
+    bridge = await start(owner)
+    old = await FakeDatalogger.connect(bridge.port)
+    await old.send(ANNOUNCE)
+    await old.replies(2)
+    new = await FakeDatalogger.connect(bridge.port)
+    await new.send(ANNOUNCE)
+    await new.replies(2)
+    assert await old.closed_by_server()
+    await new.send(PING)
+    (pong,) = await new.replies(1)
+    assert pong.raw == PING
+    async with asyncio.timeout(2):
+        while len(bridge.connections) > 1:
+            await asyncio.sleep(0.01)
+    # Every connection reports its own disconnect, so the owner's count evens.
+    assert owner.connected == [(DATALOGGER, True), (DATALOGGER, True),
+                               (DATALOGGER, False)]
+    await old.close()
+    await new.close()
+
+
+async def test_a_peer_that_never_reads_cannot_hold_the_handler(start) -> None:
+    """`drain()` on a full buffer waits for ever; the write is bounded."""
+    bridge = await start(handshake_timeout=0.05)
+
+    class Stuck:
+        def write(self, data: bytes) -> None: ...
+
+        async def drain(self) -> None:
+            await asyncio.Event().wait()
+
+    async with asyncio.timeout(2):
+        with pytest.raises(OSError):
+            await bridge._send(Stuck(), b"ack")  # type: ignore[arg-type]
 
 
 class BrokenOwner(FakeOwner):

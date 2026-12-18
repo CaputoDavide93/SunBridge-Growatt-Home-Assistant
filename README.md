@@ -87,7 +87,7 @@ Details and every screen are in [Quick Start](#-quick-start) and
 | 🩺 | Diagnostics | Counts per record type, CRC failures, the last frame of each type and open connections, with every serial removed |
 
 <!-- AUTOGEN:status -->
-**Status: new.** Version 0.2.0.
+**Status: new.** Version 0.2.1.
 <!-- /AUTOGEN:status -->
 ### Supported hardware
 
@@ -350,7 +350,7 @@ SunBridge-Growatt-Home-Assistant/
 ├── custom_components/
 │   └── sunbridge/             # 🧩 the integration: protocol, decoder, server, hub, sensors, flows
 │       └── brand/             # 🎨 icons shown in Home Assistant and HACS
-├── tests/                     # 🧪 pytest against Home Assistant 2026.10.2
+├── tests/                     # 🧪 pytest against Home Assistant 2026.10.4
 │   └── fixtures/captured/     # 📼 a real datalogger's traffic (serials replaced) and HA's history
 ├── tools/
 │   ├── gen_diagram.py         # 🗺️ draws docs/assets/*.svg
@@ -370,7 +370,7 @@ SunBridge-Growatt-Home-Assistant/
 ## 🧪 Testing
 
 ```bash
-make venv     # Home Assistant 2026.10.2 test environment, built with uv
+make venv     # Home Assistant 2026.10.4 test environment, built with uv
 make check    # ruff, strict mypy, pytest with the 95% branch coverage gate, generated docs current
 make hassfest # Home Assistant's own validation (needs Docker)
 ```

@@ -4,6 +4,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # CodeQL refuses to run when its init and analyze steps are on different
+    # versions, so both move in one pull request.
+    groups:
+      codeql-action:
+        patterns:
+          - github/codeql-action*
     labels:
       - dependencies
 

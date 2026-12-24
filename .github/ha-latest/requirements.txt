@@ -2,3 +2,8 @@
 # this pin weekly, so a new Home Assistant is tested before users install it.
 # 0.13.375 is homeassistant==2026.10.4.
 pytest-homeassistant-custom-component==0.13.375
+# The plugin does not pin Home Assistant's Bluetooth stack, so a fresh install
+# takes a newer habluetooth that lacks util.recover_adapter, which the plugin
+# patches. Use the version this Home Assistant release pins
+# (package_constraints.txt), and move it when the pin above moves.
+habluetooth==7.1.2

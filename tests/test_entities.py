@@ -537,6 +537,9 @@ async def test_a_closed_connection_makes_live_values_unavailable(
 ) -> None:
     """Data stale and connection gone are two reasons: the second acts
     after a short grace, so a reconnect does not flicker the sensors."""
+    # A fixed midday: ticking across local midnight would reset today's total.
+    await _london(hass)
+    freezer.move_to(_local(2026, 7, 1, 12, 0))
     entry = await setup_entry()
     hub = entry.runtime_data
     _connect(hub)

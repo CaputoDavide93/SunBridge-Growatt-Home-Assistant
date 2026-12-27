@@ -6,4 +6,4 @@ pytest-homeassistant-custom-component==0.13.375
 # takes a newer habluetooth that lacks util.recover_adapter, which the plugin
 # patches. Use the version this Home Assistant release pins
 # (package_constraints.txt), and move it when the pin above moves.
-habluetooth==7.1.2
+habluetooth==10.0.1

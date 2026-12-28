@@ -17,11 +17,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # habluetooth 10 dropped util.recover_adapter, which the pinned test plugin
-    # patches. Take this out when the plugin's pin moves on.
+    # habluetooth stays at the version the pinned Home Assistant itself uses
+    # (package_constraints.txt), and moves by hand together with that pin.
     ignore:
       - dependency-name: habluetooth
-        versions: [">=10"]
     labels:
       - dependencies
 
@@ -31,10 +30,9 @@ updates:
     directory: /.github/ha-latest
     schedule:
       interval: weekly
-    # habluetooth 10 dropped util.recover_adapter, which the pinned test plugin
-    # patches. Take this out when the plugin's pin moves on.
+    # habluetooth stays at the version the pinned Home Assistant itself uses
+    # (package_constraints.txt), and moves by hand together with that pin.
     ignore:
       - dependency-name: habluetooth
-        versions: [">=10"]
     labels:
       - dependencies
